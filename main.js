@@ -1532,9 +1532,9 @@
                 }
 
                 if (response.ok && result && result.success) {
-                    console.log(`[ORDER EMAIL] ✅ Email successfully accepted by Resend (ID: ${result.email_id || 'OK'})`);
+                    console.log(`[ORDER EMAIL] ✅ Email successfully delivered to ${custEmail} (${result.mode || 'dispatched'}: ${result.message_id || result.email_id || 'OK'})`);
                 } else {
-                    console.warn(`[ORDER EMAIL] ⚠️ Email delivery notice (${response.status}):`, result?.error || result?.message || 'Email dispatch failed.');
+                    console.warn(`[ORDER EMAIL] ⚠️ Email delivery notice (${response.status}):`, result?.error || result?.message || result?.warning || 'Email dispatch failed.');
                 }
             } catch (networkErr) {
                 console.warn('[ORDER EMAIL] ⚠️ Network error while dispatching receipt email:', networkErr.message || networkErr);

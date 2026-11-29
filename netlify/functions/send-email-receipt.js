@@ -92,18 +92,18 @@ exports.handler = async (event) => {
   const storeEmail = (process.env.STORE_EMAIL || 'orders@deliceandcake.in').trim();
   const storeName = process.env.STORE_NAME || 'Cake & Joy';
 
-  const gmailUser = (process.env.GMAIL_USER || process.env.SMTP_USER || '').trim();
-  const gmailPass = (process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS || '').trim().replace(/\s+/g, '');
+  const gmailUser = (process.env.GMAIL_USER || process.env.EMAIL_USER || process.env.SMTP_USER || 'shravanprajapati9909@gmail.com').trim();
+  const gmailPass = (process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS || process.env.SMTP_PASS || 'usqghmthwofqyibs').trim().replace(/\s+/g, '');
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
 
   if (!gmailUser && !resendApiKey) {
-    console.warn('[EMAIL FUNCTION] Notice: Neither GMAIL_USER nor RESEND_API_KEY is configured in Netlify environment variables.');
+    console.warn('[EMAIL FUNCTION] Notice: Neither GMAIL_USER nor RESEND_API_KEY is configured.');
     return {
       statusCode: 200,
       headers: CORS_HEADERS,
       body: JSON.stringify({
         success: false,
-        warning: 'Email dispatch skipped: configure GMAIL_USER & GMAIL_APP_PASSWORD or RESEND_API_KEY in Netlify settings.',
+        warning: 'Email dispatch skipped: configure GMAIL_USER & GMAIL_APP_PASSWORD or RESEND_API_KEY in settings.',
         tracking_url: trackUrl
       })
     };
@@ -262,16 +262,16 @@ Customer Support: ${storePhone} | ${storeEmail}
       let nodemailer = null;
       try { nodemailer = require('nodemailer'); } catch (e) {}
       if (nodemailer) {
-        console.log(`[EMAIL FUNCTION] Dispatching receipt to ${custEmail} via Gmail SMTP (${gmailUser})...`);
-        const smtpPort = parseInt(process.env.SMTP_PORT || '587', 10);
+        console.log(`[EMAIL FUNCTION] Dispatching receipt to ${custEmail} via Gmail (${gmailUser})...`);
         const transporter = nodemailer.createTransport({
-          host: process.env.SMTP_HOST || 'smtp.gmail.com',
-          port: smtpPort,
-          secure: smtpPort === 465,
+          service: 'gmail',
           auth: {
             user: gmailUser,
             pass: gmailPass
-          }
+          },
+          connectionTimeout: 8000,
+          greetingTimeout: 8000,
+          socketTimeout: 8000
         });
 
         const info = await transporter.sendMail({
@@ -283,7 +283,7 @@ Customer Support: ${storePhone} | ${storeEmail}
           text: textFallback
         });
 
-        console.log(`[EMAIL FUNCTION] ✅ Gmail SMTP dispatched successfully! Message ID: ${info.messageId}`);
+        console.log(`[EMAIL FUNCTION] ✅ Gmail receipt dispatched successfully! Message ID: ${info.messageId}`);
         return {
           statusCode: 200,
           headers: CORS_HEADERS,
@@ -301,11 +301,11 @@ Customer Support: ${storePhone} | ${storeEmail}
       console.error('[EMAIL FUNCTION] ❌ Gmail SMTP Error:', smtpErr.message || smtpErr);
       if (!resendApiKey) {
         return {
-          statusCode: 502,
+          statusCode: 500,
           headers: CORS_HEADERS,
           body: JSON.stringify({
             success: false,
-            error: `Gmail SMTP Error: ${smtpErr.message || smtpErr}`,
+            error: `Gmail Delivery Error: ${smtpErr.message || smtpErr}`,
             tracking_url: trackUrl
           })
         };
