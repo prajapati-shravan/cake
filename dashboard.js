@@ -450,12 +450,45 @@
   let customCakes = rawCustomCakes;
   localStorage.setItem('delice_custom_cakes', JSON.stringify(customCakes));
 
-  // Catalog Store
-  let catalog = JSON.parse(localStorage.getItem('delice_custom_catalog') || 'null');
-  if (!catalog || catalog.length === 0) {
-    catalog = OFFICIAL_CATALOG;
-    localStorage.setItem('delice_custom_catalog', JSON.stringify(catalog));
+  function getLocalTodayStr() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }
+
+  function normalizeCatalogItem(raw) {
+    if (!raw) return raw;
+    const match = OFFICIAL_CATALOG.find(
+      c => c.id === raw.id || c.id === raw.slug || (raw.name && c.name.toLowerCase() === raw.name.toLowerCase())
+    );
+    const firstVariant = Array.isArray(raw.variants) && raw.variants.length > 0 ? raw.variants[0] : null;
+    const resolvedPrice = Number(raw.price ?? raw.base_price ?? firstVariant?.price ?? match?.price ?? 899) || 899;
+    const resolvedImage = raw.image || raw.image_url || raw.img || match?.image || 'assets/cake_velvet.jpg';
+    const resolvedSlices = raw.slices || (firstVariant?.weight ? `${firstVariant.weight}${firstVariant.slices ? ' (' + firstVariant.slices + ')' : ''}` : null) || match?.slices || '1/2 kg (Serves 4–6)';
+    const resolvedDietary = raw.dietary || raw.dietary_info || raw.diet || match?.dietary || '100% Pure Veg (Eggless)';
+    const resolvedFlavor = raw.flavor || raw.flavor_profile || match?.flavor || '';
+    const resolvedInStock = raw.inStock !== undefined ? Boolean(raw.inStock) : (raw.is_active !== undefined ? Boolean(raw.is_active) : true);
+
+    return Object.assign({}, match || {}, raw, {
+      image: resolvedImage,
+      image_url: resolvedImage,
+      price: resolvedPrice,
+      base_price: resolvedPrice,
+      slices: resolvedSlices,
+      dietary: resolvedDietary,
+      flavor: resolvedFlavor,
+      category: raw.category || match?.category || 'Celebration Chiffon',
+      description: raw.description || raw.desc || match?.description || '',
+      inStock: resolvedInStock,
+      is_active: resolvedInStock
+    });
+  }
+
+  // Catalog Store
+  let rawCatalog = JSON.parse(localStorage.getItem('delice_custom_catalog') || 'null');
+  let catalog = Array.isArray(rawCatalog) && rawCatalog.length > 0
+    ? rawCatalog.map(normalizeCatalogItem)
+    : OFFICIAL_CATALOG.map(normalizeCatalogItem);
+  localStorage.setItem('delice_custom_catalog', JSON.stringify(catalog));
 
   // Sync with authoritative products.json
   try {
@@ -466,9 +499,12 @@
           items.forEach(newItem => {
             const idx = OFFICIAL_CATALOG.findIndex(c => c.id === newItem.id);
             if (idx >= 0) {
-              OFFICIAL_CATALOG[idx] = Object.assign({}, OFFICIAL_CATALOG[idx], newItem);
+              OFFICIAL_CATALOG[idx] = normalizeCatalogItem(Object.assign({}, OFFICIAL_CATALOG[idx], newItem));
             }
           });
+          catalog = catalog.map(normalizeCatalogItem);
+          localStorage.setItem('delice_custom_catalog', JSON.stringify(catalog));
+          renderCatalog();
         }
       })
       .catch(() => {});
@@ -872,6 +908,8 @@
     const grid = document.getElementById('dashCatalogGrid');
     if (!grid) return;
 
+    catalog = catalog.map(normalizeCatalogItem);
+
     grid.innerHTML = catalog.map((cake) => `
       <div class="menu-admin-card" id="cake-card-${cake.id}">
         <img src="${cake.image}" class="menu-admin-img" alt="${cake.name}" onerror="this.src='assets/cake_velvet.jpg'">
@@ -984,16 +1022,21 @@
       return;
     }
 
+    const todayStr = getLocalTodayStr();
+
     tbody.innerHTML = deliverySlots.map(slot => {
       const current = slot.current_orders || 0;
       const max = slot.maximum_orders || 10;
       const pct = Math.min(100, Math.round((current / max) * 100));
       const isFull = current >= max;
       const barColor = isFull ? '#EF4444' : pct > 70 ? '#F59E0B' : '#10B981';
+      const slotDate = (!slot.date || slot.date < todayStr) ? todayStr : slot.date;
 
       return `
         <tr>
-          <td><strong>${slot.date}</strong></td>
+          <td>
+            <input type="date" value="${slotDate}" min="${todayStr}" class="form-control" style="padding:0.32rem 0.5rem; font-size:0.82rem; width:auto; min-width:138px; font-weight:600;" onchange="window.dashManager.updateSlotDate('${slot.id}', this.value)">
+          </td>
           <td><span style="font-family:monospace; font-weight:600;">${(slot.start_time || '').slice(0, 5)} – ${(slot.end_time || '').slice(0, 5)}</span></td>
           <td>${max} orders max</td>
           <td><strong>${current}</strong> booked</td>
@@ -1346,9 +1389,10 @@
         const cake = catalog.find(c => c.id === cakeId);
         if (cake) {
           cake.price = val;
+          cake.base_price = val;
           localStorage.setItem('delice_custom_catalog', JSON.stringify(catalog));
           if (window.DeliceDB) {
-            try { await window.DeliceDB.updateCake(cakeId, { price: val }); } catch (e) {}
+            try { await window.DeliceDB.updateCake(cakeId, { price: val, base_price: val }); } catch (e) {}
           }
         }
       }
@@ -1357,10 +1401,11 @@
     toggleCakeStock: async (cakeId) => {
       const cake = catalog.find(c => c.id === cakeId);
       if (cake) {
-        cake.inStock = !cake.inStock;
+        cake.inStock = !(cake.inStock !== false);
+        cake.is_active = cake.inStock;
         localStorage.setItem('delice_custom_catalog', JSON.stringify(catalog));
         if (window.DeliceDB) {
-          try { await window.DeliceDB.updateCake(cakeId, { in_stock: cake.inStock }); } catch (e) {}
+          try { await window.DeliceDB.updateCake(cakeId, { inStock: cake.inStock, is_active: cake.inStock }); } catch (e) {}
         }
         renderCatalog();
       }
@@ -2029,9 +2074,43 @@
     openAddSlotModal: () => {
       document.getElementById('addDeliverySlotModal')?.classList.add('active');
       const dateInp = document.getElementById('newSlotDate');
-      if (dateInp && !dateInp.value) {
-        dateInp.value = new Date().toISOString().split('T')[0];
+      const todayStr = getLocalTodayStr();
+      if (dateInp) {
+        dateInp.min = todayStr;
+        if (!dateInp.value || dateInp.value < todayStr) {
+          dateInp.value = todayStr;
+        }
       }
+    },
+
+    updateSlotDate: async (id, newDate) => {
+      const todayStr = getLocalTodayStr();
+      const targetDate = (!newDate || newDate < todayStr) ? todayStr : newDate;
+      const slot = deliverySlots.find(s => s.id === id);
+      if (!slot) return;
+      slot.date = targetDate;
+      if (window.DeliceDB && window.DeliceDB.admin) {
+        await window.DeliceDB.admin.saveDeliverySlot(slot);
+        if (window.DeliceDB.admin.logAudit) {
+          await window.DeliceDB.admin.logAudit('DELIVERY_SLOT_DATE_UPDATED', 'delivery_slots', slot.id, { date: targetDate });
+        }
+      }
+      renderDeliverySlotsTable();
+    },
+
+    syncSlotsToToday: async () => {
+      const todayStr = getLocalTodayStr();
+      if (!deliverySlots || deliverySlots.length === 0) {
+        await renderDeliverySlotsTable();
+        return;
+      }
+      for (const slot of deliverySlots) {
+        slot.date = todayStr;
+        if (window.DeliceDB && window.DeliceDB.admin) {
+          await window.DeliceDB.admin.saveDeliverySlot(slot);
+        }
+      }
+      await renderDeliverySlotsTable();
     },
 
     saveNewDeliverySlot: async (e) => {
@@ -2496,7 +2575,7 @@
         updateKPIs();
         renderCustomCakesTable();
       } else if (e.key === 'delice_custom_catalog') {
-        catalog = JSON.parse(e.newValue || '[]');
+        catalog = (JSON.parse(e.newValue || '[]') || []).map(normalizeCatalogItem);
         renderCatalog();
       }
     });
@@ -2516,9 +2595,10 @@
 
       window.DeliceDB.fetchCakes(OFFICIAL_CATALOG).then(dbCakes => {
         if (dbCakes && dbCakes.length > 0) {
-          const currentCatalog = JSON.parse(localStorage.getItem('delice_custom_catalog') || '[]') || catalog || [];
-          const customAdded = currentCatalog.filter(c => !dbCakes.some(d => d.id === c.id || (d.slug && c.slug && d.slug === c.slug)));
-          catalog = [...customAdded, ...dbCakes];
+          const normalizedDb = dbCakes.map(normalizeCatalogItem);
+          const currentCatalog = (JSON.parse(localStorage.getItem('delice_custom_catalog') || '[]') || catalog || []).map(normalizeCatalogItem);
+          const customAdded = currentCatalog.filter(c => !normalizedDb.some(d => d.id === c.id || (d.slug && c.slug && d.slug === c.slug)));
+          catalog = [...customAdded, ...normalizedDb];
           localStorage.setItem('delice_custom_catalog', JSON.stringify(catalog));
           renderCatalog();
         }

@@ -360,12 +360,15 @@
         }
 
         // 6. Enhanced Toast notification with thumbnail
-        window.showToast(`Added ${name} ${weight ? '(' + weight + ')' : ''} to order! 🎂`, imgUrl);
+        const toastSuffix = typeof callback === 'function' ? 'to order!' : 'to basket!';
+        window.showToast(`Added ${name} ${weight ? '(' + weight + ')' : ''} ${toastSuffix} 🎂`, imgUrl);
 
-        // 7. Open checkout sheet after smooth micro-interaction flight
-        setTimeout(() => {
-            if (typeof callback === 'function') callback();
-        }, 440);
+        // 7. Run post-animation callback (only when explicitly opening checkout)
+        if (typeof callback === 'function') {
+            setTimeout(() => {
+                callback();
+            }, 440);
+        }
     };
 
     // =========================================================================
@@ -494,8 +497,8 @@
         }
     };
 
-    // Direct Order Now / Add to Basket -> Adds cake to cart and triggers order gate / modal
-    window.addToCart = function (id) {
+    // Shared helper: add cake to basket, optionally opening checkout afterward
+    function addItemToBasket(id, openCheckout) {
         const card = document.querySelector(`.product-card[data-id="${id}"]`);
         let name = 'Artisan Celebration Cake';
         let weight = '500 Gm';
@@ -536,20 +539,28 @@
             imgUrl: img,
             name: name,
             weight: weight,
-            callback: () => {
+            callback: openCheckout ? () => {
                 if (!window.isUserLoggedIn()) {
                     window.askLoginToOrder({ name, weight, price, img });
                 } else {
                     window.openOrderModalForCart();
                 }
-            }
+            } : null
         });
+    }
+
+    // Add to Basket only (does not open checkout)
+    window.addToCart = function (id) {
+        addItemToBasket(id, false);
     };
 
-    window.openOrderModalForCard = window.addToCart;
+    // Order Now / Buy Now (adds item and opens checkout)
+    window.openOrderModalForCard = function (id) {
+        addItemToBasket(id, true);
+    };
     window.addToCartFromCard = window.addToCart;
 
-    // Add Bespoke Custom Cake Studio design directly to Checkout
+    // Add Bespoke Custom Cake Studio design to Basket (does not open checkout)
     window.addCustomCakeToBasket = function () {
         const activeFlav = document.querySelector('#flavorSelector .studio-chip-btn.active');
         const flavour = activeFlav?.getAttribute('data-title') || $('studioCakeTitle')?.textContent || 'Belgian Dark Truffle';
@@ -582,26 +593,33 @@
         cart.push(customItem);
         saveCart();
 
-        const triggerBtn = $('btnAddToBagStudio') || $('btnOrderNowStudio') || document.activeElement;
+        // Pre-fill checkout fields if customer entered them in Custom Studio
+        try {
+            const cName = ($('customCustName')?.value || '').trim();
+            const cPhone = ($('customCustPhone')?.value || '').trim();
+            const cDate = ($('customDeliveryDate')?.value || '').trim();
+            if (cName && $('custName') && !$('custName').value) $('custName').value = cName;
+            if (cPhone && $('custPhone') && !$('custPhone').value) $('custPhone').value = cPhone;
+            if (cDate && $('custDate')) $('custDate').value = cDate;
+        } catch (e) {}
+
+        const triggerBtn = $('customAddToBasketBtn') || $('btnAddToBagStudio') || $('btnOrderNowStudio') || document.activeElement;
 
         window.triggerAddToBagMicroFeedback({
             sourceEl: triggerBtn,
             imgUrl: img,
             name: `Bespoke: ${flavour}`,
-            weight: weight,
-            callback: () => {
-                if (!window.isUserLoggedIn()) {
-                    window.askLoginToOrder({ name: `Bespoke: ${flavour}`, weight, price: price, img });
-                } else {
-                    window.openOrderModalForCart();
-                }
-            }
+            weight: weight
         });
     };
 
     // Bespoke Custom Cake Inquiry Handler
     window.submitCustomCakeInquiry = function () {
-        window.addCustomCakeToBasket();
+        if (typeof window.submitCustomCake === 'function') {
+            window.submitCustomCake();
+        } else {
+            window.addCustomCakeToBasket();
+        }
     };
 
     window.openCartDrawer = function () {
@@ -707,51 +725,151 @@
     let selectedPaymentMethod = 'RAZORPAY'; // 'RAZORPAY' or 'COD'
     let appliedCoupon = null;
 
+    const SLOT_CUTOFF_BUFFER_MIN = 30;
+    const EXPRESS_CUTOFF_MIN = 21 * 60; // 9:00 PM cutoff for 2-hour express delivery
+
+    function getLocalDateStr(dateObj = new Date()) {
+        const yyyy = dateObj.getFullYear();
+        const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const dd = String(dateObj.getDate()).padStart(2, '0');
+        return `${yyyy}-${mm}-${dd}`;
+    }
+
+    function addDaysToDateStr(dateStr, days) {
+        const [y, m, d] = (dateStr || getLocalDateStr()).split('-').map(Number);
+        const dt = new Date(y, (m || 1) - 1, (d || 1) + days);
+        return getLocalDateStr(dt);
+    }
+
+    function parseSlotMinutes(timeStr) {
+        if (!timeStr) return null;
+        const clean = String(timeStr).trim().toUpperCase();
+        const ampm = clean.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/);
+        if (ampm) {
+            let h = parseInt(ampm[1], 10);
+            const m = parseInt(ampm[2], 10);
+            if (ampm[3] === 'PM' && h !== 12) h += 12;
+            if (ampm[3] === 'AM' && h === 12) h = 0;
+            return h * 60 + m;
+        }
+        const h24 = clean.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+        if (h24) {
+            return parseInt(h24[1], 10) * 60 + parseInt(h24[2], 10);
+        }
+        return null;
+    }
+
+    function formatSlotTime(timeStr) {
+        const mins = parseSlotMinutes(timeStr);
+        if (mins === null) return String(timeStr || '').trim();
+        const h24 = Math.floor(mins / 60) % 24;
+        const m = String(mins % 60).padStart(2, '0');
+        const period = h24 >= 12 ? 'PM' : 'AM';
+        const h12 = h24 % 12 || 12;
+        return `${h12}:${m} ${period}`;
+    }
+
+    function isSlotCurrentlyAvailable(dateStr, endTimeStr, now = new Date()) {
+        const todayStr = getLocalDateStr(now);
+        if (!dateStr || dateStr < todayStr) return false;
+        if (dateStr > todayStr) return true;
+        const endMins = parseSlotMinutes(endTimeStr);
+        if (endMins === null) return true;
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        return nowMins < (endMins - SLOT_CUTOFF_BUFFER_MIN);
+    }
+
+    function getEarliestOrderDate(now = new Date()) {
+        const todayStr = getLocalDateStr(now);
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        // Last slot ends at 10:00 PM (22:00) with 30-min buffer -> 9:30 PM (21:30)
+        const hasSlotsToday = nowMins < (22 * 60 - SLOT_CUTOFF_BUFFER_MIN) || nowMins < EXPRESS_CUTOFF_MIN;
+        return hasSlotsToday ? todayStr : addDaysToDateStr(todayStr, 1);
+    }
+
     function setDefaultOrderDate() {
+        const now = new Date();
+        const todayStr = getLocalDateStr(now);
+        const earliestDate = getEarliestOrderDate(now);
+
+        ['cDate', 'customDeliveryDate'].forEach(id => {
+            const el = $(id);
+            if (el) {
+                el.min = todayStr;
+                if (el.value && el.value < todayStr) el.value = todayStr;
+            }
+        });
+
         const dateInput = $('custDate');
         if (!dateInput) return;
-        const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        const minDate = `${yyyy}-${mm}-${dd}`;
-        dateInput.min = minDate;
-        if (!dateInput.value) {
-            dateInput.value = minDate;
+        dateInput.min = earliestDate;
+        if (!dateInput.value || dateInput.value < earliestDate) {
+            dateInput.value = earliestDate;
         }
         window.loadDeliverySlotsForDate(dateInput.value);
     }
 
-    // Dynamically load delivery slots for a selected date
+    // Dynamically load only available delivery slots for the selected date and current time
     window.loadDeliverySlotsForDate = async function (dateStr) {
         const slotSelect = $('custSlot');
+        const dateInput = $('custDate');
         if (!slotSelect) return;
 
+        const now = new Date();
+        const todayStr = getLocalDateStr(now);
+        const earliestDate = getEarliestOrderDate(now);
+        let targetDate = dateStr || (dateInput ? dateInput.value : '') || earliestDate;
+
+        if (targetDate < todayStr) {
+            targetDate = earliestDate;
+            if (dateInput) dateInput.value = targetDate;
+            window.showToast('Past dates are not available. Adjusted to earliest available date.');
+        }
+
+        const defaultSlots = [
+            { id: 'slot-morning', start_time: '10:00 AM', end_time: '1:00 PM', maximum_orders: 10, current_orders: 0 },
+            { id: 'slot-afternoon', start_time: '1:00 PM', end_time: '4:00 PM', maximum_orders: 10, current_orders: 0 },
+            { id: 'slot-evening', start_time: '4:00 PM', end_time: '7:00 PM', maximum_orders: 10, current_orders: 0 },
+            { id: 'slot-night', start_time: '7:00 PM', end_time: '10:00 PM', maximum_orders: 10, current_orders: 0 }
+        ];
+
+        let rawSlots = defaultSlots;
         if (window.DeliceDB && typeof window.DeliceDB.fetchDeliverySlots === 'function') {
             try {
-                const slots = await window.DeliceDB.fetchDeliverySlots(dateStr);
-                if (slots && slots.length > 0) {
-                    slotSelect.innerHTML = slots.map(s => {
-                        const start = s.start_time.substring(0, 5);
-                        const end = s.end_time.substring(0, 5);
-                        const capacityText = s.current_orders >= s.maximum_orders ? ' (Full - Next Available)' : ' (Available)';
-                        return `<option value="${s.id || start}|${start} – ${end}">${start} – ${end}${capacityText}</option>`;
-                    }).join('');
-                    return;
+                const dbSlots = await window.DeliceDB.fetchDeliverySlots(targetDate);
+                if (dbSlots && dbSlots.length > 0) {
+                    rawSlots = dbSlots;
                 }
             } catch (e) {
                 console.warn('Slot load fallback:', e);
             }
         }
 
-        // Standard default slot fallback
-        slotSelect.innerHTML = `
-            <option value="Express 2-Hour Delivery">Express (Within 2 Hours) - Available</option>
-            <option value="Morning (10:00 AM – 1:00 PM)">Morning (10:00 AM – 1:00 PM)</option>
-            <option value="Afternoon (1:00 PM – 4:00 PM)">Afternoon (1:00 PM – 4:00 PM)</option>
-            <option value="Evening (4:00 PM – 7:00 PM)" selected>Evening (4:00 PM – 7:00 PM)</option>
-            <option value="Night (7:00 PM – 10:00 PM)">Night (7:00 PM – 10:00 PM)</option>
-        `;
+        const availableOptions = [];
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+
+        if (targetDate === todayStr && nowMins < EXPRESS_CUTOFF_MIN) {
+            availableOptions.push(`<option value="Express 2-Hour Delivery">Express (Within 2 Hours) — Available Now</option>`);
+        }
+
+        rawSlots.forEach(s => {
+            const hasCapacity = s.current_orders == null || s.maximum_orders == null || s.current_orders < s.maximum_orders;
+            if (!hasCapacity) return;
+            if (!isSlotCurrentlyAvailable(targetDate, s.end_time, now)) return;
+
+            const startLabel = formatSlotTime(s.start_time);
+            const endLabel = formatSlotTime(s.end_time);
+            const slotRange = `${startLabel} – ${endLabel}`;
+            availableOptions.push(`<option value="${s.id || startLabel}|${slotRange}">${slotRange} (Available)</option>`);
+        });
+
+        if (availableOptions.length === 0) {
+            slotSelect.innerHTML = `<option value="" disabled selected>No slots available for this date — choose another date</option>`;
+            return;
+        }
+
+        slotSelect.innerHTML = availableOptions.join('');
+        slotSelect.selectedIndex = 0;
     };
 
     // Toggle Payment Method in Checkout Modal (Razorpay & COD only)
@@ -767,10 +885,10 @@
 
         if (btnText && btn) {
             if (method === 'RAZORPAY') {
-                btnText.textContent = 'Pay Securely via Razorpay (Test Mode)';
+                btnText.textContent = 'Pay Securely Now';
                 btn.className = 'btn-razorpay-pay';
             } else {
-                btnText.textContent = 'Confirm Order (Pay on Delivery)';
+                btnText.textContent = 'Place Order (Pay on Delivery)';
                 btn.className = 'btn-cod-confirm';
             }
         }
@@ -924,27 +1042,26 @@
             totalCount += (Number(item.qty) || 1);
 
             itemsHtml += `
-                <div style="display:flex; gap:12px; align-items:flex-start; background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; padding:10px 12px; margin-bottom:10px; position:relative;">
-                    <img src="${(item.img || 'assets/cake_velvet.jpg').replace(/\.jpg$/i, '.webp')}" onerror="this.src='${item.img || 'assets/cake_velvet.jpg'}'" alt="${item.name}" loading="lazy" decoding="async" style="width:58px; height:58px; border-radius:8px; object-fit:cover; border:1px solid #E2E8F0; flex-shrink:0; margin-top:2px;">
+                <div style="display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-bottom:1px solid #F1F5F9; position:relative;">
+                    <img src="${(item.img || 'assets/cake_velvet.jpg').replace(/\.jpg$/i, '.webp')}" onerror="this.src='${item.img || 'assets/cake_velvet.jpg'}'" alt="${item.name}" loading="lazy" decoding="async" style="width:48px; height:48px; border-radius:8px; object-fit:cover; border:1px solid #E2E8F0; flex-shrink:0;">
                     <div style="flex:1; min-width:0;">
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding-right:20px;">
-                            <strong style="font-size:13.5px; color:var(--navy); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px;">${item.name}</strong>
-                            <span style="font-size:14px; font-weight:800; color:var(--rust); white-space:nowrap;">₹${itemTotal.toLocaleString('en-IN')}</span>
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-right:22px;">
+                            <strong style="font-size:13.5px; color:var(--navy); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.name}</strong>
+                            <span style="font-size:13.5px; font-weight:700; color:var(--navy); white-space:nowrap;">₹${itemTotal.toLocaleString('en-IN')}</span>
                         </div>
-                        <div style="display:flex; align-items:center; gap:6px; margin-top:3px; flex-wrap:wrap;">
-                            <span style="background:#E2E8F0; color:#334155; font-size:11px; font-weight:700; padding:2px 6px; border-radius:4px;">Size: ${item.weight || '500 Gm'}</span>
-                            <span style="background:#F0FDF4; color:#166534; font-size:11px; font-weight:700; padding:2px 6px; border-radius:4px;">🌱 ${item.dietary || '100% Pure Veg'}</span>
+                        <div style="font-size:11.5px; color:#64748B; margin-top:2px;">
+                            ${item.weight || '500 Gm'} · ${item.dietary || '100% Eggless'}
                         </div>
                         <div style="display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
-                            <div style="display:inline-flex; align-items:center; border:1px solid #CBD5E1; border-radius:6px; background:#F8FAFC; overflow:hidden; height:26px;">
-                                <button type="button" onclick="window.changeCartQty(${idx}, -1)" style="width:24px; height:100%; border:none; background:none; font-weight:800; font-size:14px; cursor:pointer; color:var(--navy);" title="Decrease quantity">−</button>
-                                <span style="min-width:22px; text-align:center; font-size:12px; font-weight:800; color:var(--navy);">${item.qty || 1}</span>
-                                <button type="button" onclick="window.changeCartQty(${idx}, 1)" style="width:24px; height:100%; border:none; background:none; font-weight:800; font-size:14px; cursor:pointer; color:var(--navy);" title="Increase quantity">+</button>
+                            <div style="display:inline-flex; align-items:center; border:1px solid #E2E8F0; border-radius:8px; background:#FFFFFF; overflow:hidden; height:28px;">
+                                <button type="button" onclick="window.changeCartQty(${idx}, -1)" style="width:26px; height:100%; border:none; background:none; font-weight:700; font-size:14px; cursor:pointer; color:var(--navy);" title="Decrease quantity">−</button>
+                                <span style="min-width:22px; text-align:center; font-size:12px; font-weight:700; color:var(--navy);">${item.qty || 1}</span>
+                                <button type="button" onclick="window.changeCartQty(${idx}, 1)" style="width:26px; height:100%; border:none; background:none; font-weight:700; font-size:14px; cursor:pointer; color:var(--navy);" title="Increase quantity">+</button>
                             </div>
-                            <input type="text" placeholder="Message on cake" value="${item.message || ''}" oninput="window.updateModalItemMessage(${idx}, this.value)" style="flex:1; min-width:120px; padding:4px 8px; font-size:11.5px; border:1px solid #CBD5E1; border-radius:6px; background:#FAFAFA; outline:none;" aria-label="Message on cake">
+                            <input type="text" placeholder="Cake message (optional)" value="${item.message || ''}" oninput="window.updateModalItemMessage(${idx}, this.value)" style="flex:1; min-width:120px; padding:4px 8px; font-size:12px; border:1px solid #E2E8F0; border-radius:8px; background:#FFFFFF; outline:none; height:28px;" aria-label="Message on cake">
                         </div>
                     </div>
-                    <button type="button" onclick="window.removeFromCart(${idx})" style="position:absolute; top:8px; right:8px; border:none; background:none; color:#94A3B8; cursor:pointer; font-size:14px; padding:2px 4px; line-height:1; border-radius:4px;" title="Remove this cake">✕</button>
+                    <button type="button" onclick="window.removeFromCart(${idx})" style="position:absolute; top:10px; right:0; border:none; background:none; color:#94A3B8; cursor:pointer; font-size:14px; padding:2px 4px; line-height:1;" title="Remove item">✕</button>
                 </div>
             `;
         });
@@ -953,35 +1070,31 @@
         const totalPayable = Math.max(subtotal - discount, 0);
 
         container.innerHTML = `
-            <div class="order-summary-compact-card" style="background:#F8FAFC; border:1.5px solid #E2E8F0; border-radius:14px; padding:12px 14px; margin-bottom:14px;">
-                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; border-bottom:1px solid #EDF2F7; padding-bottom:6px;">
-                    <div style="font-size:13px; font-weight:800; color:var(--navy); display:flex; align-items:center; gap:6px;">
-                        <span>🎂</span> Selected Cakes for Order (${totalCount} item${totalCount > 1 ? 's' : ''})
+            <div class="order-summary-compact-card" style="background:#FAFBFD; border:1px solid #E2E8F0; border-radius:12px; padding:12px 14px; margin-bottom:14px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; padding-bottom:8px; border-bottom:1px solid #E2E8F0;">
+                    <div style="font-size:12.5px; font-weight:700; color:var(--navy);">
+                        Order Summary (${totalCount})
                     </div>
-                    <button type="button" onclick="window.closeOrderModal(); const el = $('cakes') || $('menuCatalogGrid') || $('bestsellers'); if (el) el.scrollIntoView({behavior:'smooth'});" style="background:none; border:none; color:var(--rust); font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline;">
-                        + Add More Cakes
+                    <button type="button" onclick="window.closeOrderModal(); const el = $('cakes') || $('menuCatalogGrid') || $('bestsellers'); if (el) el.scrollIntoView({behavior:'smooth'});" style="background:none; border:none; color:var(--navy); font-size:12px; font-weight:600; cursor:pointer; text-decoration:underline;">
+                        + Add More
                     </button>
                 </div>
                 <div>
                     ${itemsHtml}
                 </div>
-                <div style="margin-top:10px; padding-top:8px; border-top:1px dashed #CBD5E1; font-size:13px;">
-                    <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                        <span style="color:var(--text-muted);">Cakes Subtotal:</span>
-                        <strong>₹${subtotal.toLocaleString('en-IN')}</strong>
+                <div style="margin-top:8px; font-size:12.5px; display:flex; flex-direction:column; gap:4px;">
+                    <div style="display:flex; justify-content:space-between;">
+                        <span style="color:#64748B;">Subtotal</span>
+                        <span style="font-weight:600; color:var(--navy);">₹${subtotal.toLocaleString('en-IN')}</span>
                     </div>
                     ${discount > 0 ? `
-                    <div style="display:flex; justify-content:space-between; margin-bottom:4px; color:#15803D; font-weight:700;">
-                        <span>Coupon Discount (${appliedCoupon.code}):</span>
+                    <div style="display:flex; justify-content:space-between; color:#15803D; font-weight:600;">
+                        <span>Discount (${appliedCoupon.code})</span>
                         <span>-₹${discount.toLocaleString('en-IN')}</span>
                     </div>` : ''}
-                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                        <span style="color:var(--text-muted);">Vadodara Express Delivery:</span>
-                        <span style="color:#2E7D32; font-weight:700;">FREE (All Orders)</span>
-                    </div>
-                    <div style="display:flex; justify-content:space-between; font-size:15px; font-weight:800; color:var(--navy); padding-top:6px; border-top:1px solid #E2E8F0;">
-                        <span>Total Payable:</span>
-                        <strong style="color:var(--rust); font-size:17px;">₹${totalPayable.toLocaleString('en-IN')}</strong>
+                    <div style="display:flex; justify-content:space-between;">
+                        <span style="color:#64748B;">Express Delivery</span>
+                        <span style="color:#15803D; font-weight:600;">Free</span>
                     </div>
                 </div>
             </div>
@@ -1024,7 +1137,10 @@
         const overlay = $('orderModalOverlay');
         const titleEl = $('orderModalTitle');
 
-        if (titleEl) titleEl.textContent = 'Instant Cake Checkout & Delivery';
+        if (titleEl) titleEl.textContent = 'Checkout';
+        if (typeof window.selectPaymentMethod === 'function') {
+            window.selectPaymentMethod(selectedPaymentMethod || 'RAZORPAY');
+        }
         if (typeof window.renderOrderSummaryInModal === 'function') {
             window.renderOrderSummaryInModal();
         }
@@ -1125,7 +1241,8 @@
         const email = ($('custEmail')?.value || '').trim();
         const address = ($('custAddress')?.value || '').trim();
         const date = $('custDate')?.value || '';
-        const slotRaw = $('custSlot')?.value || 'Express (Within 2 Hours)';
+        const slotSelect = $('custSlot');
+        const slotRaw = slotSelect?.value || '';
         const specialNotes = ($('custNotes')?.value || '').trim();
 
         if (!name) {
@@ -1148,8 +1265,11 @@
             $('custAddress')?.focus();
             return;
         }
-        if (!date) {
-            alert('Please select a delivery date.');
+        const now = new Date();
+        const todayStr = getLocalDateStr(now);
+        if (!date || date < todayStr) {
+            alert('Past delivery dates are not allowed. Please select today or a future date.');
+            setDefaultOrderDate();
             $('custDate')?.focus();
             return;
         }
@@ -1161,6 +1281,27 @@
             const parts = slotRaw.split('|');
             slotId = parts[0];
             slotText = parts[1];
+        }
+
+        const isExpress = slotRaw.toLowerCase().includes('express');
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        let slotStillValid = Boolean(slotRaw);
+        if (slotStillValid && date === todayStr) {
+            if (isExpress) {
+                slotStillValid = nowMins < EXPRESS_CUTOFF_MIN;
+            } else {
+                const endMatch = slotText.match(/[–-]\s*(\d{1,2}:\d{2}(?:\s*[AP]M)?)/i);
+                if (endMatch) {
+                    slotStillValid = isSlotCurrentlyAvailable(date, endMatch[1], now);
+                }
+            }
+        }
+
+        if (!slotStillValid) {
+            alert('This delivery slot time has already passed or is unavailable. Please choose an available time slot.');
+            await window.loadDeliverySlotsForDate(date);
+            slotSelect?.focus();
+            return;
         }
 
         // Prepare items array
@@ -1574,8 +1715,8 @@
             if (submitBtn) submitBtn.disabled = false;
             if (submitText) {
                 submitText.textContent = selectedPaymentMethod === 'RAZORPAY' 
-                    ? 'Pay Securely via Razorpay (Test Mode)' 
-                    : 'Confirm Order (Pay on Delivery)';
+                    ? 'Pay Securely Now' 
+                    : 'Place Order (Pay on Delivery)';
             }
         }
     };
@@ -2240,8 +2381,8 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
             const previewImg = $('customPreviewImg');
             if (previewImg && flavourSel.value) {
                 const fVal = flavourSel.value.toLowerCase();
-                if (fVal.includes('truffle') || fVal.includes('chocolate')) previewImg.src = 'assets/cake_chocolate.jpg';
-                else if (fVal.includes('velvet') || fVal.includes('rose')) previewImg.src = 'assets/cake_velvet.jpg';
+                if (fVal.includes('truffle') || fVal.includes('chocolate') || fVal.includes('nutella') || fVal.includes('biscoff') || fVal.includes('caramel')) previewImg.src = 'assets/cake_chocolate.jpg';
+                else if (fVal.includes('velvet') || fVal.includes('rose') || fVal.includes('vanilla')) previewImg.src = 'assets/cake_velvet.jpg';
                 else if (fVal.includes('strawberry')) previewImg.src = 'assets/cake_strawberry.jpg';
                 else if (fVal.includes('pistachio')) previewImg.src = 'assets/cake_pistachio.jpg';
                 else if (fVal.includes('pineapple')) previewImg.src = 'assets/cake_pineapple.jpg';
@@ -2254,7 +2395,11 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
         if (typeof window.getCustomCakeDesignState === 'function') {
             try {
                 const design = window.getCustomCakeDesignState();
-                if (design && design.price) return design.price;
+                if (design && design.price) {
+                    const studioPriceEl = $('studioPrice');
+                    if (studioPriceEl) studioPriceEl.textContent = `₹${design.price.toLocaleString('en-IN')}`;
+                    return design.price;
+                }
             } catch (e) {}
         }
 
@@ -2285,20 +2430,53 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
         let notes = '';
         let total = 0;
 
+        let designState = null;
         if ($('customCustName') || $('sizeSelector')) {
             // custom.html page
             name = ($('customCustName')?.value || '').trim();
             phone = ($('customCustPhone')?.value || '').trim();
+            if (typeof window.getCustomCakeDesignState === 'function') {
+                try { designState = window.getCustomCakeDesignState(); } catch (e) {}
+            }
             const activeFlav = document.querySelector('#flavorSelector .studio-chip-btn.active');
-            flavour = activeFlav?.getAttribute('data-title') || $('studioCakeTitle')?.textContent || 'Belgian Dark Truffle';
+            flavour = designState?.flavour || activeFlav?.getAttribute('data-title') || $('studioCakeTitle')?.textContent || 'Belgian Dark Truffle';
             const activeSize = document.querySelector('#sizeSelector .studio-chip-btn.active');
-            weight = activeSize?.getAttribute('data-label') || $('studioTierBadge')?.textContent || '1/2 kg (Serves 4–6)';
+            weight = designState?.size || activeSize?.getAttribute('data-label') || $('studioTierBadge')?.textContent || '1/2 kg (Serves 4–6)';
             const activeDiet = document.querySelector('#dietSelector .studio-chip-btn.active');
-            diet = activeDiet?.getAttribute('data-diet') || '100% Pure Veg (Eggless)';
+            diet = designState?.diet || activeDiet?.getAttribute('data-diet') || '100% Pure Veg (Eggless)';
             date = $('customDeliveryDate')?.value || 'Next Available Slot';
             message = ($('cakeMessageInput')?.value || '').trim();
-            notes = ($('customThemeInput')?.value || '').trim();
+            const rawNotes = ($('customThemeInput')?.value || '').trim();
+            const designSummary = designState
+                ? `[Drip: ${designState.dripStyle || 'Classic'}, Toppings: ${(designState.toppings || []).join(', ') || 'None'}, Piping: ${designState.pipingColor || 'Gold'}]`
+                : '';
+            notes = [designSummary, rawNotes].filter(Boolean).join(' ');
             total = window.calcCustomPrice();
+
+            if (!name) {
+                const nameEl = $('customCustName');
+                nameEl?.focus();
+                nameEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                window.showToast('Please enter your full name for the custom cake inquiry.');
+                return;
+            }
+            if (!phone || phone.replace(/\D/g, '').length < 10) {
+                const phoneEl = $('customCustPhone');
+                phoneEl?.focus();
+                phoneEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                window.showToast('Please enter a valid 10-digit mobile number.');
+                return;
+            }
+            const rawCustomDate = ($('customDeliveryDate')?.value || '').trim();
+            if (rawCustomDate && rawCustomDate < getLocalDateStr()) {
+                const dateEl = $('customDeliveryDate');
+                if (dateEl) {
+                    dateEl.value = getLocalDateStr();
+                    dateEl.focus();
+                }
+                window.showToast('Delivery date cannot be in the past.');
+                return;
+            }
         } else {
             // index.html form
             name = ($('cCustName')?.value || '').trim();
@@ -2310,16 +2488,29 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
             message = ($('cMessage')?.value || '').trim();
             notes = ($('cNotes')?.value || '').trim();
             total = window.calcCustomPrice();
-        }
 
-        // Validate Customer Detail
-        if (!name) {
-            name = prompt('Please enter your full name for this custom cake inquiry:');
-            if (!name) return;
-        }
-        if (!phone) {
-            phone = prompt('Please enter your mobile phone number so our chef can connect:');
-            if (!phone) return;
+            if (!name) {
+                const cNameEl = $('cCustName');
+                cNameEl?.focus();
+                window.showToast('Please enter your full name for this custom cake inquiry.');
+                return;
+            }
+            if (!phone || phone.replace(/\D/g, '').length < 10) {
+                const cPhoneEl = $('cCustPhone');
+                cPhoneEl?.focus();
+                window.showToast('Please enter a valid 10-digit mobile number.');
+                return;
+            }
+            const rawHomeDate = ($('cDate')?.value || '').trim();
+            if (rawHomeDate && rawHomeDate < getLocalDateStr()) {
+                const cDateEl = $('cDate');
+                if (cDateEl) {
+                    cDateEl.value = getLocalDateStr();
+                    cDateEl.focus();
+                }
+                window.showToast('Delivery date cannot be in the past.');
+                return;
+            }
         }
 
         // 1. SAVE CUSTOM CAKE REQUEST FOR ADMIN DASHBOARD
@@ -2686,73 +2877,8 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
     }
 
     /* =====================================================================
-       9. BESPOKE CUSTOM STUDIO CHIPS INTERACTION (custom.html)
+       9. BESPOKE CUSTOM STUDIO FALLBACKS (handled primarily by custom-cake-visualizer.js)
        ===================================================================== */
-    function initCustomStudio() {
-        // Size Selector
-        $$('#sizeSelector .studio-chip-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                $$('#sizeSelector .studio-chip-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-
-                const tierBadge = $('studioTierBadge');
-                if (tierBadge) {
-                    const label = btn.getAttribute('data-label') || btn.textContent.trim();
-                    tierBadge.textContent = label;
-                }
-                window.calcCustomPrice();
-            });
-        });
-
-        // Flavor Selector
-        $$('#flavorSelector .studio-chip-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                $$('#flavorSelector .studio-chip-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-
-                const cakeImg = $('studioCakeImg');
-                const cakeTitle = $('studioCakeTitle');
-
-                const img = btn.getAttribute('data-img');
-                const title = btn.getAttribute('data-title');
-
-                if (cakeImg && img) cakeImg.src = img;
-                if (cakeTitle && title) cakeTitle.textContent = title;
-
-                window.calcCustomPrice();
-            });
-        });
-
-        // Dietary Selector
-        $$('#dietSelector .studio-chip-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                $$('#dietSelector .studio-chip-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-
-                const cakeDesc = $('studioCakeDesc');
-                const diet = btn.getAttribute('data-diet') || btn.textContent.trim();
-                if (cakeDesc) cakeDesc.textContent = `${diet} • Pure Dairy Butter`;
-            });
-        });
-
-        // Message input live sync to preview
-        const cakeMsgInput = $('cakeMessageInput');
-        const studioPiping = $('studioPipingText');
-        if (cakeMsgInput && studioPiping) {
-            cakeMsgInput.addEventListener('input', () => {
-                const text = cakeMsgInput.value.trim();
-                studioPiping.textContent = text ? `"${text}"` : '"Happy Birthday"';
-            });
-        }
-
-        // Submit Order button on custom.html
-        const customOrderBtn = $('customOrderSubmitBtn') || $('customOrderWhatsAppBtn');
-        if (customOrderBtn) {
-            customOrderBtn.addEventListener('click', () => {
-                window.submitCustomCake();
-            });
-        }
-    }
 
     /* =====================================================================
        10. CAKE MENU CATALOG RENDERING (menu.html)
@@ -3040,31 +3166,46 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
         $('qvOrigPriceText').textContent = `₹${Math.round(price * 1.25).toLocaleString('en-IN')}`;
     };
 
-    window.addQuickViewToCart = function () {
+    function handleQuickViewAction(openCheckout) {
         if (!currentQuickViewCake) return;
         const msg = ($('qvMessageInput')?.value || '').trim();
-        cart = [{
-            id: currentQuickViewCake.id,
-            name: currentQuickViewCake.name,
-            weight: quickViewSelectedWeight,
-            price: quickViewSelectedPrice,
-            img: currentQuickViewCake.img,
-            message: msg,
-            qty: 1
-        }];
+        const existingIdx = cart.findIndex(item => item.id === currentQuickViewCake.id && item.weight === quickViewSelectedWeight && (item.message || '') === msg && !item.isCustom);
+        if (existingIdx > -1) {
+            cart[existingIdx].qty = (cart[existingIdx].qty || 1) + 1;
+        } else {
+            cart.push({
+                id: currentQuickViewCake.id,
+                name: currentQuickViewCake.name,
+                weight: quickViewSelectedWeight,
+                price: quickViewSelectedPrice,
+                img: currentQuickViewCake.img,
+                message: msg,
+                qty: 1
+            });
+        }
         window.playAudioTone('add');
         saveCart();
-        window.showToast(`Selected ${currentQuickViewCake.name} (${quickViewSelectedWeight}) — Opening Checkout! 🎂`);
         window.closeQuickView();
+
+        if (!openCheckout) {
+            window.showToast(`Added ${currentQuickViewCake.name} (${quickViewSelectedWeight}) to basket! 🎂`, currentQuickViewCake.img);
+            return;
+        }
+
+        window.showToast(`Selected ${currentQuickViewCake.name} (${quickViewSelectedWeight}) — Opening Checkout! 🎂`, currentQuickViewCake.img);
         if (!window.isUserLoggedIn()) {
             window.askLoginToOrder(currentQuickViewCake);
         } else {
             window.openOrderModalForCart();
         }
+    }
+
+    window.addQuickViewToCart = function () {
+        handleQuickViewAction(false);
     };
 
     window.buyQuickViewNow = function () {
-        window.addQuickViewToCart();
+        handleQuickViewAction(true);
     };
 
     /* =====================================================================
@@ -3247,18 +3388,6 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
                 }
             });
         }
-
-        // Setup Floating Back to Top Button
-        window.addEventListener('scroll', () => {
-            const topBtn = $('floatTopBtn');
-            if (topBtn) {
-                if (window.scrollY > 400) {
-                    topBtn.classList.add('visible');
-                } else {
-                    topBtn.classList.remove('visible');
-                }
-            }
-        }, { passive: true });
 
         // Bind pincode header click
         const pinLabel = document.querySelector('.search-bar label.pin, #hdrPincode');

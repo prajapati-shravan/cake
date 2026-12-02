@@ -967,7 +967,9 @@
     // =========================================================================
     async fetchDeliverySlots(selectedDate) {
       const db = DeliceDB.getClient();
-      const targetDate = selectedDate || new Date().toISOString().split('T')[0];
+      const now = new Date();
+      const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const targetDate = selectedDate || localToday;
 
       if (!db) {
         // Return default slots
@@ -1798,22 +1800,64 @@
       },
 
       async fetchDeliverySlots() {
+        const now = new Date();
+        const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const defaultSlots = [
+          { id: 'slot-1', date: localToday, start_time: '10:00:00', end_time: '13:00:00', maximum_orders: 8, current_orders: 2, is_available: true },
+          { id: 'slot-2', date: localToday, start_time: '13:00:00', end_time: '16:00:00', maximum_orders: 10, current_orders: 5, is_available: true },
+          { id: 'slot-3', date: localToday, start_time: '16:00:00', end_time: '19:00:00', maximum_orders: 12, current_orders: 8, is_available: true },
+          { id: 'slot-4', date: localToday, start_time: '19:00:00', end_time: '21:30:00', maximum_orders: 6, current_orders: 3, is_available: true }
+        ];
+
         const db = DeliceDB.getClient();
+        let slots = null;
         if (db) {
           try {
             const { data } = await db.from('delivery_slots').select('*').order('date', { ascending: true });
-            if (data && data.length > 0) return data;
+            if (data && data.length > 0) slots = data;
           } catch (e) {}
         }
-        return [
-          { id: 'slot-1', date: new Date().toISOString().split('T')[0], start_time: '10:00:00', end_time: '13:00:00', maximum_orders: 8, current_orders: 2, is_available: true },
-          { id: 'slot-2', date: new Date().toISOString().split('T')[0], start_time: '13:00:00', end_time: '16:00:00', maximum_orders: 10, current_orders: 5, is_available: true },
-          { id: 'slot-3', date: new Date().toISOString().split('T')[0], start_time: '16:00:00', end_time: '19:00:00', maximum_orders: 12, current_orders: 8, is_available: true },
-          { id: 'slot-4', date: new Date().toISOString().split('T')[0], start_time: '19:00:00', end_time: '21:30:00', maximum_orders: 6, current_orders: 3, is_available: true }
-        ];
+
+        if (!slots) {
+          try {
+            const cached = JSON.parse(localStorage.getItem('delice_delivery_slots') || 'null');
+            if (Array.isArray(cached) && cached.length > 0) slots = cached;
+          } catch (e) {}
+        }
+
+        if (!slots || slots.length === 0) {
+          slots = defaultSlots;
+        }
+
+        // Roll forward any stale past-dated slots to today's current local date
+        const staleSlots = [];
+        slots = slots.map(s => {
+          if (!s.date || s.date < localToday) {
+            const updated = Object.assign({}, s, { date: localToday });
+            staleSlots.push(updated);
+            return updated;
+          }
+          return s;
+        });
+
+        try { localStorage.setItem('delice_delivery_slots', JSON.stringify(slots)); } catch (e) {}
+
+        if (db && staleSlots.length > 0) {
+          try { await db.from('delivery_slots').upsert(staleSlots); } catch (e) {}
+        }
+
+        return slots;
       },
 
       async saveDeliverySlot(slot) {
+        try {
+          let cached = JSON.parse(localStorage.getItem('delice_delivery_slots') || '[]');
+          const idx = cached.findIndex(s => s.id === slot.id);
+          if (idx >= 0) cached[idx] = slot;
+          else cached.push(slot);
+          localStorage.setItem('delice_delivery_slots', JSON.stringify(cached));
+        } catch (e) {}
+
         const db = DeliceDB.getClient();
         if (db) {
           try {
@@ -1825,6 +1869,12 @@
       },
 
       async deleteDeliverySlot(id) {
+        try {
+          let cached = JSON.parse(localStorage.getItem('delice_delivery_slots') || '[]');
+          cached = cached.filter(s => s.id !== id);
+          localStorage.setItem('delice_delivery_slots', JSON.stringify(cached));
+        } catch (e) {}
+
         const db = DeliceDB.getClient();
         if (db) {
           try {

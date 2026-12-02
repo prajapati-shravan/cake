@@ -318,7 +318,12 @@
         }
 
         const msgText = (state.message || '').trim() || 'Happy Birthday';
-        const displayMsg = msgText.length > 28 ? msgText.substring(0, 26) + '…' : msgText;
+        const displayMsg = msgText.length > 32 ? msgText.substring(0, 30) + '…' : msgText;
+        const msgLen = displayMsg.length;
+        const basePlaqueW = numTiers === 1 ? 200 : (numTiers === 2 ? 210 : 220);
+        const adjustedPlaqueW = Math.min(248, Math.max(basePlaqueW, msgLen * 8 + 44));
+        const msgFontSize = msgLen > 24 ? 14 : (msgLen > 18 ? 16 : (msgLen > 14 ? 18 : 20));
+        plaqueW = adjustedPlaqueW;
 
         const pipingMarkup = `
             <!-- Live Piped Inscription Cartouche -->
@@ -326,7 +331,7 @@
                 <rect x="${-plaqueW / 2}" y="-17" width="${plaqueW}" height="${plaqueH}" rx="17" fill="${pal.plaqueBg}" stroke="${pal.plaqueBorder}" stroke-width="1.4" filter="url(#subtleGlow)" opacity="0.94"/>
                 <circle cx="${-plaqueW / 2 + 10}" cy="0" r="3" fill="${pal.plaqueBorder}"/>
                 <circle cx="${plaqueW / 2 - 10}" cy="0" r="3" fill="${pal.plaqueBorder}"/>
-                <text x="0" y="6" text-anchor="middle" font-family="'Great Vibes', 'Playfair Display', cursive, serif" font-size="20" font-weight="700" fill="${piping.fill}" stroke="${piping.stroke}" stroke-width="0.3" filter="url(#text3dShadow)">
+                <text x="0" y="${msgFontSize <= 16 ? 5 : 6}" text-anchor="middle" font-family="'Great Vibes', 'Playfair Display', cursive, serif" font-size="${msgFontSize}" font-weight="700" fill="${piping.fill}" stroke="${piping.stroke}" stroke-width="0.3" filter="url(#text3dShadow)">
                     ${escapeXml(displayMsg)}
                 </text>
             </g>
@@ -701,18 +706,21 @@
 
     window.setStudioView = function (mode) {
         VisualizerState.viewMode = mode;
+        const stage = document.getElementById('studioCakeStage');
         const mount = document.getElementById('cakeVisualizerMount');
         const photoView = document.getElementById('studioPhotoView');
         const btn3D = document.getElementById('btnView3D');
         const btnPhoto = document.getElementById('btnViewPhoto');
 
         if (mode === '3d') {
-            if (mount) mount.style.display = 'block';
+            if (stage) stage.style.display = 'flex';
+            if (mount) mount.style.display = 'flex';
             if (photoView) photoView.style.display = 'none';
             if (btn3D) btn3D.classList.add('active');
             if (btnPhoto) btnPhoto.classList.remove('active');
             updateVisualizer();
         } else {
+            if (stage) stage.style.display = 'none';
             if (mount) mount.style.display = 'none';
             if (photoView) photoView.style.display = 'flex';
             if (btn3D) btn3D.classList.remove('active');
@@ -766,9 +774,10 @@
             });
         }
 
-        // 3D Tilt interaction
+        // 3D Tilt interaction (desktop fine pointer only so mobile touch taps don't stick tilted)
         const stageEl = document.getElementById('studioCakeStage');
-        if (stageEl) {
+        const canHoverTilt = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+        if (stageEl && canHoverTilt) {
             stageEl.addEventListener('mousemove', (e) => {
                 const rect = stageEl.getBoundingClientRect();
                 const x = e.clientX - rect.left - rect.width / 2;

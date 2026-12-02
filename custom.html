@@ -78,27 +78,12 @@
     <link rel="stylesheet" href="style.css">
     <style>
         .page-header-banner {
-            padding: calc(var(--hdr) + 3rem) 0 3rem;
+            padding: 2.25rem 0 2rem;
             text-align: center;
-            background: radial-gradient(120% 80% at 50% 0%, #fff 0%, var(--ivory) 45%, var(--peach-soft) 100%);
-            border-bottom: 1px solid var(--line);
+            background: radial-gradient(120% 80% at 50% 0%, #FFFFFF 0%, #FAF7F2 55%, #F2EAE0 100%);
+            border-bottom: 1px solid rgba(203, 164, 107, 0.28);
         }
         /* Critical Visualizer & Chip Button Styles */
-        .studio-cake-stage {
-            width: 100%;
-            height: 330px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            position: relative;
-        }
-        #cakeVisualizerMount {
-            width: 100%;
-            height: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
         .studio-chip-btn {
             cursor: pointer !important;
             user-select: none;
@@ -278,7 +263,7 @@
         </div>
 
         <!-- CUSTOM CAKE STUDIO SECTION -->
-        <section class="studio-sec" id="custom-studio" style="padding-top:3rem;">
+        <section class="studio-sec" id="custom-studio">
             <div class="wrap">
                 <div class="studio-grid">
                     <!-- Live Interactive 2.5D Preview Card -->
@@ -308,8 +293,8 @@
                             </div>
                         </div>
 
-                        <h3 id="studioCakeTitle" style="font-family:var(--display); font-size:1.8rem; color:var(--green); margin-bottom:.3rem;">Belgian Dark Truffle</h3>
-                        <p id="studioCakeDesc" style="color:var(--muted); font-size:.92rem;">100% Pure Veg (Eggless) • Pure Dairy Butter</p>
+                        <h3 id="studioCakeTitle" style="font-family:var(--font-primary); font-size:1.65rem; color:var(--navy); margin-bottom:.3rem;">Belgian Dark Truffle</h3>
+                        <p id="studioCakeDesc" style="color:var(--text-muted); font-size:.9rem;">100% Pure Veg (Eggless) • Pure Dairy Butter</p>
                         <div class="studio-custom-piping-text" id="studioPipingText">"Happy Birthday"</div>
                         <div class="studio-price-display" id="studioPrice">₹849</div>
                         <small style="color:var(--text-muted); font-size:.85rem;">Includes custom chocolate inscription &amp; luxury gift packaging</small>
@@ -427,12 +412,12 @@
                         </div>
 
                         <!-- Custom Cake Actions (Add to Basket & Place Order) -->
-                        <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
-                            <button type="button" class="studio-basket-btn" id="customAddToBasketBtn" onclick="window.addCustomCakeToBasket()" style="width:100%; background:var(--navy); color:#fff; border:none; border-radius:10px; padding:15px; font-size:16px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; box-shadow:0 4px 16px rgba(27,51,88,0.2); transition:all 0.2s;">
+                        <div class="studio-action-stack">
+                            <button type="button" class="studio-basket-btn" id="customAddToBasketBtn" onclick="window.addCustomCakeToBasket()">
                                 <span style="font-size:18px;">🛒</span>
                                 <span>+ Add Custom Cake to Basket</span>
                             </button>
-                            <button type="button" class="studio-inquiry-btn" onclick="window.submitCustomCakeInquiry()" style="width:100%; background:transparent; border:1.5px solid var(--navy); color:var(--navy); border-radius:10px; padding:13px; font-size:15px; font-weight:700; cursor:pointer;">
+                            <button type="button" class="studio-inquiry-btn" onclick="window.submitCustomCakeInquiry()">
                                 <span>Submit Custom Cake Inquiry &rarr;</span>
                             </button>
                         </div>
@@ -590,12 +575,6 @@
 
     <!-- =================== FLOATING ACTION BUTTONS SUITE =================== -->
     <div class="floating-suite">
-        <button type="button" class="float-btn float-sound" id="floatSoundBtn" onclick="window.toggleAudioTone()" title="Toggle Sound Feedback">
-            🔔
-        </button>
-        <button type="button" class="float-btn float-top" id="floatTopBtn" onclick="window.scrollTo({top:0, behavior:'smooth'})" title="Back to Top">
-            ↑
-        </button>
         <a href="tel:+919909444882" class="float-btn float-call" id="floatCallBtn" title="Call Patisserie Chef (+91 99094 44882)" aria-label="Call Patisserie Chef">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
@@ -764,7 +743,7 @@
             <span class="mob-icon">🎨</span>
             <span>Custom</span>
         </a>
-        <button type="button" class="mob-tab" style="background:var(--rust); color:#fff; border-radius:10px; margin:4px;" onclick="window.openInstantCheckout()">
+        <button type="button" class="mob-tab mob-tab-order" onclick="window.openInstantCheckout()">
             <span class="mob-icon">⚡</span>
             <span style="font-weight:700;">Order</span>
         </button>

@@ -637,7 +637,10 @@
             <h1>⏰ Delivery Slots & Kitchen Capacity</h1>
             <p>Configure time slots, order volume caps, and prevent overbooking on peak celebration dates.</p>
           </div>
-          <div style="display:flex; gap:0.5rem;">
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button class="btn-secondary" onclick="window.dashManager.syncSlotsToToday()">
+              <span>📅</span> Set Current Date
+            </button>
             <button class="btn-secondary" onclick="window.dashManager.renderDeliverySlotsTable()">
               <span>🔄</span> Refresh Slots
             </button>
