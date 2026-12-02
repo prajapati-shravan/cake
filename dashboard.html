@@ -135,7 +135,7 @@
     <!-- TOPBAR -->
     <header class="dash-topbar">
       <div class="topbar-left">
-        <button class="mobile-menu-toggle" id="dashMobileMenuToggle">☰</button>
+        <button type="button" class="mobile-menu-toggle" id="dashMobileMenuToggle" aria-label="Open navigation tabs">☰</button>
         <div class="topbar-search">
           <span>🔍</span>
           <input type="text" id="globalSearchInput" placeholder="Search orders, clients, or products...">
@@ -160,7 +160,7 @@
         </div>
 
 
-        <button class="btn-secondary" onclick="window.dashManager.exportCSV()" title="Export all orders to CSV">
+        <button class="btn-secondary dash-export-btn" onclick="window.dashManager.exportCSV()" title="Export all orders to CSV">
           <span>📥</span>
           <span>Export CSV</span>
         </button>

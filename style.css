@@ -431,6 +431,15 @@ header {
     font-size: 26px;
     color: var(--navy);
 }
+.mob-drawer-only {
+    display: none;
+}
+@media (max-width: 768px) {
+    .mob-drawer-only {
+        display: block;
+        width: 100%;
+    }
+}
 
 /* Header Bottom Nav */
 .header-bottom {
@@ -2008,25 +2017,30 @@ footer .wrap {
     }
     .hamburger {
         display: flex;
+        order: -1;
+        flex-shrink: 0;
         align-items: center;
         justify-content: center;
-        width: 44px;
-        height: 44px;
-        min-width: 44px;
-        min-height: 44px;
-        border: none;
-        background: transparent;
+        width: 40px;
+        height: 40px;
+        min-width: 40px;
+        min-height: 40px;
+        border: 1px solid rgba(27, 51, 88, 0.14);
+        background: rgba(255, 255, 255, 0.55);
         cursor: pointer;
         border-radius: 8px;
-        font-size: 24px;
+        font-size: 22px;
         color: var(--navy);
         touch-action: manipulation;
     }
     .hamburger:active {
-        background: rgba(27, 51, 88, 0.08);
+        background: rgba(27, 51, 88, 0.12);
     }
-    .header-actions .track-link, .header-actions .signin-link {
-        display: none;
+    .header-actions .track-link,
+    .header-actions .signin-link,
+    .header-actions .header-logout-btn,
+    #headerLogoutBtn {
+        display: none !important;
     }
     .hero {
         margin: 12px var(--gutter) 24px;
@@ -5018,29 +5032,7 @@ button:active,
     stroke: currentColor;
 }
 .drawer-call-btn {
-    display: none;
-}
-@media (max-width: 768px) {
-    .drawer-call-btn {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        margin: 12px 14px 6px;
-        padding: 12px 16px;
-        background: linear-gradient(135deg, var(--navy) 0%, #12243F 100%);
-        color: #FFFFFF !important;
-        border-radius: 10px;
-        font-weight: 700;
-        font-size: 14px;
-        text-decoration: none;
-        box-shadow: 0 4px 14px rgba(27, 51, 88, 0.18);
-        border: 1px solid rgba(203, 164, 107, 0.4);
-        touch-action: manipulation;
-    }
-    .drawer-call-btn:active {
-        background: #0D1A2D;
-    }
+    display: none !important;
 }
 .float-wa::before {
     content: '';

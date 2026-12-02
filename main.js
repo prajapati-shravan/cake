@@ -3424,6 +3424,15 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
                 logoutBtns.forEach(btn => {
                     btn.style.display = 'inline-flex';
                 });
+
+                const mainNav = $('mainNav');
+                if (mainNav && !$('mobDrawerLogoutItem')) {
+                    const item = document.createElement('div');
+                    item.className = 'nav-item mob-drawer-only';
+                    item.id = 'mobDrawerLogoutItem';
+                    item.innerHTML = `<a href="javascript:void(0)" class="nav-link" onclick="window.logoutUser(event)">Log Out</a>`;
+                    mainNav.appendChild(item);
+                }
             } else {
                 if (authText) authText.textContent = 'Sign In';
                 if (authLink) {
@@ -3439,6 +3448,8 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
                 logoutBtns.forEach(btn => {
                     btn.style.display = 'none';
                 });
+                const drawerLogout = $('mobDrawerLogoutItem');
+                if (drawerLogout) drawerLogout.remove();
             }
         } catch (e) {}
     }
@@ -3446,6 +3457,13 @@ Customer Support: +91 99094 44882 | orders@deliceandcake.in`;
 
     window.logoutUser = async function (e) {
         if (e && e.preventDefault) e.preventDefault();
+        const headerBottom = document.querySelector('.header-bottom');
+        if (headerBottom) headerBottom.classList.remove('open');
+        const hamburgerBtn = $('hamburgerBtn');
+        if (hamburgerBtn) {
+            hamburgerBtn.textContent = '☰';
+            hamburgerBtn.setAttribute('aria-expanded', 'false');
+        }
         try {
             if (window.DeliceDB && window.DeliceDB.auth && typeof window.DeliceDB.auth.signOut === 'function') {
                 await window.DeliceDB.auth.signOut();
